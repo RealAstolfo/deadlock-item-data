@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'self' https://api.deadlock-api.com">
+<meta name="referrer" content="no-referrer">
+<title>DLIS|loading</title>
+</head>
+<body>
+<script>
+"use strict";
+(() => {
+    const API = "https://api.deadlock-api.com/v1/";
+    const KEYS = ["path", "query", "list", "match", "fields", "size"];
+    const FILE_KEYS = ["file", "size"];
+    const FILE = /^[a-z0-9-]+\.json$/;
+    let current = { id: null, parts: [], length: 0 };
+    let loading = new AbortController();
+
+    const ascii = text => text.replace(/[^\x21-\x7e]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
+    function show(...fields) {
+        document.title = ["DLIS", ...fields].join("|");
+    }
+
+    function need(owner, key, kind) {
+        if (!Object.hasOwn(owner, key)) throw new Error(`missing ${kind} \`${key}\``);
+        return owner[key];
+    }
+
+    function address(request) {
+        const url = new URL(request.path, API);
+        if (!url.href.startsWith(API)) throw new Error(`invalid path \`${request.path}\``);
+        for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
+        return url;
+    }
+
+    function fileAddress({ file }) {
+        if (!FILE.test(file)) throw new Error(`invalid file \`${file}\``);
+        return new URL(file, location.href.split("#")[0]);
+    }
+
+    function select(body, request) {
+        const rows = request.list === null ? body : need(body, request.list, "list");
+        const wanted = Object.entries(request.match);
+        return rows
+            .filter(row => wanted.every(([key, values]) => values.includes(need(row, key, "field"))))
+            .map(row => request.fields.map(key => need(row, key, "field")));
+    }
+
+    function split(text, size) {
+        const parts = [];
+        for (let at = 0; at < text.length; at += size) parts.push(text.slice(at, at + size));
+        return parts;
+    }
+
+    function showPart(part) {
+        if (!Object.hasOwn(current.parts, part)) throw new Error(`invalid part \`${part}\``);
+        show("part", current.id, part, current.parts.length, current.length, current.parts[part]);
+    }
+
+    async function load(request, signal) {
+        const stored = Object.hasOwn(request, "file");
+        for (const key of stored ? FILE_KEYS : KEYS) need(request, key, "key");
+        if (!Number.isInteger(request.size) || request.size < 1) throw new Error(`invalid size \`${request.size}\``);
+        const response = await fetch(stored ? fileAddress(request) : address(request), { signal, credentials: "omit", cache: stored ? "no-cache" : "default" });
+        if (!response.ok) throw new Error(`${stored ? "page" : "api"} returned status \`${response.status}\``);
+        const text = ascii(JSON.stringify(stored ? await response.json() : select(await response.json(), request)));
+        current = { id: request.id, parts: split(text, request.size), length: text.length };
+        showPart(0);
+    }
+
+    function parse(hash) {
+        try {
+            return JSON.parse(decodeURIComponent(hash.slice(1)));
+        } catch (error) {
+            throw new Error(`invalid message, ${error.message}`);
+        }
+    }
+
+    async function receive() {
+        let id = "";
+        let signal = null;
+        try {
+            const message = parse(location.hash);
+            id = need(message, "id", "key");
+            if (Object.hasOwn(message, "part")) {
+                if (id !== current.id) throw new Error(`unknown request \`${id}\``);
+                showPart(message.part);
+                return;
+            }
+            loading.abort();
+            loading = new AbortController();
+            signal = loading.signal;
+            await load(message, signal);
+        } catch (error) {
+            if (signal === null || !signal.aborted) show("error", id, error.message);
+        }
+    }
+
+    addEventListener("hashchange", receive);
+    show("ready", 1);
+    if (location.hash) receive();
+})();
+</script>
+</body>
+</html>

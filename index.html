@@ -13,6 +13,7 @@
     const API = "https://api.deadlock-api.com/v1/";
     const KEYS = ["path", "query", "list", "match", "fields", "size"];
     const FILE_KEYS = ["file", "size"];
+    const KEPT = /^[a-z-]+$/;
     const FILE = /^[a-z0-9-]+\.json$/;
     let current = { id: null, parts: [], length: 0 };
     let loading = new AbortController();
@@ -59,6 +60,19 @@
         show("part", current.id, part, current.parts.length, current.length, current.parts[part]);
     }
 
+    function keep({ kept, value }) {
+        if (!KEPT.test(kept)) throw new Error(`invalid choice \`${kept}\``);
+        if (typeof value !== "boolean") throw new Error(`invalid value \`${value}\``);
+        localStorage.setItem(kept, String(value));
+    }
+
+    function recall({ id, kept, size }) {
+        if (!KEPT.test(kept)) throw new Error(`invalid choice \`${kept}\``);
+        const text = String(localStorage.getItem(kept) === "true");
+        current = { id, parts: split(text, size), length: text.length };
+        showPart(0);
+    }
+
     async function load(request, signal) {
         const stored = Object.hasOwn(request, "file");
         for (const key of stored ? FILE_KEYS : KEYS) need(request, key, "key");
@@ -89,10 +103,15 @@
                 showPart(message.part);
                 return;
             }
+            if (Object.hasOwn(message, "value")) {
+                keep(message);
+                return;
+            }
             loading.abort();
             loading = new AbortController();
             signal = loading.signal;
-            await load(message, signal);
+            if (Object.hasOwn(message, "kept")) recall(message);
+            else await load(message, signal);
         } catch (error) {
             if (signal === null || !signal.aborted) show("error", id, error.message);
         }

@@ -3,6 +3,8 @@ const START_SOULS = 600;
 const HEADER = 8;
 const TEAMS = { Team0: 0, Team1: 1 };
 
+const EVERY = () => 1;
+
 const byTime = (a, b) => a[0] - b[0];
 
 function slim(raw, { items }) {
@@ -12,7 +14,7 @@ function slim(raw, { items }) {
     return {
         start: raw.start_time, winner: TEAMS[raw.winning_team], duration: raw.duration_s, badge: raw.average_badge,
         players: raw.players.map(player => ({
-            hero: player.hero_id, team: TEAMS[player.team], build: player.hero_build_id,
+            hero: player.hero_id, rank: player.player_rank_initial_display_rank, team: TEAMS[player.team], build: player.hero_build_id,
             buys: player.items.filter(({ item_id: id }) => known.has(id)).map(item => [item.game_time_s, item.item_id, item.sold_time_s]).sort(byTime),
             skills: player.items.filter(({ item_id: id }) => !known.has(id)).map(item => [item.game_time_s, item.item_id]).sort(byTime),
             worth: player.stats.map(stat => [stat.time_stamp_s, stat.net_worth]).sort(byTime)
@@ -32,10 +34,12 @@ function worthAt({ worth }, time) {
 const heldAt = ({ buys }, time) => buys.filter(([bought, , sold]) => bought <= time && (sold === 0 || sold > time)).map(([, id]) => id);
 const sum = values => values.reduce((total, value) => total + value, 0);
 
-function decisions(match, catalog, features, draw) {
+const mixed = ({ least, wide, top, extra }) => (player, match) => (match.badge >= least ? wide : 0) + (player.rank >= top ? extra : 0);
+
+function decisions(match, catalog, features, draw, copies) {
     const items = new Map(catalog.items.map(item => [item.id, item]));
     const skills = new Map(catalog.heroes.map(hero => [hero.id, hero.abilities]));
-    return match.players.flatMap(player => {
+    return match.players.flatMap(player => Array(copies(player, match)).fill(player)).flatMap(player => {
         const allies = match.players.filter(other => other.team === player.team && other !== player);
         const enemies = match.players.filter(other => other.team !== player.team);
         const slots = skills.get(player.hero);
@@ -72,4 +76,4 @@ function record({ target, win, inputs, barred }) {
     return words;
 }
 
-module.exports = { slim, decisions, record, worthAt };
+module.exports = { slim, decisions, mixed, record, worthAt, EVERY };

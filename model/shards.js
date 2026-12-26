@@ -30,13 +30,13 @@ function shuffle(list, draw) {
     return list;
 }
 
-async function collect(files, count, catalog, features, draw) {
+async function collect(files, count, catalog, features, draw, copies) {
     const shards = Array.from({ length: count }, () => []);
     let matches = 0;
     for (const file of files) {
         for await (const line of readline.createInterface({ input: fs.createReadStream(file) })) {
             matches += 1;
-            for (const { target, win, state, barred } of Samples.decisions(JSON.parse(line), catalog, features, draw)) {
+            for (const { target, win, state, barred } of Samples.decisions(JSON.parse(line), catalog, features, draw, copies)) {
                 shards[Math.floor(draw() * count)].push(Samples.record({ target, win, inputs: features.encode(state), barred }));
             }
         }
@@ -63,7 +63,7 @@ function write(dir, { matches, shards }, days, draw) {
     return { days, matches, samples, depth: Math.ceil(Math.log2(Math.max(...sizes))) };
 }
 
-async function build({ source, out, shards, tuneDays, testDays }) {
+async function build({ source, out, shards, tuneDays, testDays, copies }) {
     const catalog = JSON.parse(fs.readFileSync(path.join(source, "catalog.json"), "utf8"));
     const vocabulary = Features.vocabulary(catalog);
     const features = Features.create(vocabulary);
@@ -73,7 +73,7 @@ async function build({ source, out, shards, tuneDays, testDays }) {
     const trainDays = days.length - tuneDays - testDays;
     if (trainDays < 1) throw new Error(`too few days: ${days.length}`);
     const draw = random(1);
-    const part = async (name, chosen) => write(path.join(out, name), await collect(chosen.map(day => path.join(source, `${day}.jsonl`)), shards, catalog, features, draw), chosen, draw);
+    const part = async (name, chosen) => write(path.join(out, name), await collect(chosen.map(day => path.join(source, `${day}.jsonl`)), shards, catalog, features, draw, copies), chosen, draw);
     const train = await part("train", days.slice(0, trainDays));
     const tune = await part("tune", days.slice(trainDays, trainDays + tuneDays));
     const meta = { inputs: features.size, vocabulary, train, tune, test: { days: days.slice(trainDays + tuneDays) } };

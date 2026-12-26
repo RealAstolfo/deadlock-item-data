@@ -8,12 +8,14 @@ const DAY = 86400;
 const WINDOW = 7200;
 const LIMIT = 1000;
 const MIN_BADGE = 101;
+const LOBBY_BADGE = 91;
+const TOP_RANK = 115;
 const LEARN_BADGE = 61;
 const MIN_GAMES = 30;
 const MIN_NEW_GAMES = 5;
 const BUILDS_AT_ONCE = 25;
 
-const query = (from, to) => `{matches(where:{start_time:{gte:${from},lt:${to}},average_badge:{gte:${MIN_BADGE}},game_mode:{eq:"Normal"}},order_by:START_TIME,order_direction:ASC,limit:${LIMIT},offset:0){start_time duration_s winning_team match_outcome not_scored average_badge players{team hero_id hero_build_id abandon_match_time_s items{game_time_s item_id sold_time_s} stats{time_stamp_s net_worth}}}}`;
+const query = (from, to) => `{matches(where:{start_time:{gte:${from},lt:${to}},average_badge:{gte:${LOBBY_BADGE}},game_mode:{eq:"Normal"}},order_by:START_TIME,order_direction:ASC,limit:${LIMIT},offset:0){start_time duration_s winning_team match_outcome not_scored average_badge players{team hero_id hero_build_id abandon_match_time_s player_rank_initial_display_rank items{game_time_s item_id sold_time_s} stats{time_stamp_s net_worth}}}}`;
 
 async function answer(text, ask, wait) {
     for (;;) {
@@ -41,7 +43,7 @@ async function matches({ dir, from, to, catalog, ask, wait, told = () => {} }) {
             const { matches: found } = await answer(query(start, start + WINDOW), ask, wait);
             if (found.length >= LIMIT) throw new Error(`window from \`${start}\` holds more than \`${LIMIT}\` matches`);
             seen += found.length;
-            kept.push(...found.map(raw => Samples.slim(raw, catalog)).filter(match => match !== null));
+            kept.push(...found.map(raw => Samples.slim(raw, catalog)).filter(match => match !== null && (match.badge >= MIN_BADGE || match.players.some(({ rank }) => rank >= TOP_RANK))));
         }
         fs.writeFileSync(`${file}.partial`, kept.map(match => `${JSON.stringify(match)}\n`).join(""));
         fs.renameSync(`${file}.partial`, file);
@@ -116,4 +118,4 @@ const live = {
     told: ({ day, seen, kept }) => console.log(`day \`${day}\` matches \`${seen}\` kept \`${kept}\``)
 };
 
-module.exports = { builds, matches, query, catalogOf, catalog, live, LIMIT };
+module.exports = { builds, matches, query, catalogOf, catalog, live, LIMIT, TOP_RANK };

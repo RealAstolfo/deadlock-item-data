@@ -10,6 +10,8 @@ const Network = (() => {
     const HEADER = 8;
     const SIZE = 1 << 18;
     const WORDS = 256;
+    const SCORE_ZERO = 1000;
+    const SCORE_STEPS = 10000;
 
     const rows = (inputs, items) => [
         ...Array.from({ length: inputs }, (_, input) => ({ at: input * WIDTH, length: WIDTH })),
@@ -63,7 +65,8 @@ const Network = (() => {
         }
 
         function pick(options) {
-            const list = options.reduceRight((tail, option) => ({ $: "Con", head: { $: "Option", ...option }, tail }), { $: "Nil" });
+            const whole = score => Math.max(0, Math.round((score + SCORE_ZERO) * SCORE_STEPS));
+            const list = options.reduceRight((tail, option) => ({ $: "Con", head: { $: "Option", ...option, score: whole(option.score) }, tail }), { $: "Nil" });
             const choice = bend.pick(list);
             return choice.$ === "Nothing" ? null : choice.option.item;
         }
@@ -77,7 +80,12 @@ const Network = (() => {
             return { points: file.gains[row][column] / 100, share: file.shares[row][column] / 100 };
         }
 
-        return { rate, pick, edge };
+        const sale = (hero, item) => {
+            if (!heroRows.has(hero)) throw new Error(`unknown hero \`${hero}\``);
+            return file.sales[heroRows.get(hero)][itemRows.get(item)] / 100;
+        };
+
+        return { rate, pick, edge, sale };
     }
 
     return { create, rows, DIGITS };

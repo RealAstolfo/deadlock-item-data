@@ -1,7 +1,7 @@
 import Base
 
 type Option is Data:
-  Option{item: U32, shop: Bool, owned: Bool, room: Bool, score: F32}
+  Option{item: U32, shop: Bool, owned: Bool, room: Bool, score: Nat}
 
 type Choice is Data:
   Nothing{}
@@ -12,7 +12,7 @@ def permitted(o: Option) -> Bool:
     case Option{item, shop, owned, room, score}:
       Bool.and(shop, Bool.and(Bool.not(owned), room))
 
-def score_of(o: Option) -> F32:
+def score_of(o: Option) -> Nat:
   match o:
     case Option{item, shop, owned, room, score}:
       score
@@ -36,7 +36,7 @@ def rival(+o: Option, best: Choice) -> Choice:
     case Nothing{}:
       Chosen{o}
     case Chosen{+b}:
-      prefer(F32.is_ge(score_of(o), score_of(b)), Chosen{o}, Chosen{b})
+      prefer(Nat.is_ge(score_of(o), score_of(b)), Chosen{o}, Chosen{b})
 
 def consider(allowed: Bool, o: Option, best: Choice) -> Choice:
   match allowed:

@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 const Fetch = require("./fetch.js");
 const Judge = require("./judge.js");
 const Pack = require("./pack.js");
+const Sales = require("./sales.js");
 const Shards = require("./shards.js");
 const Wins = require("./wins.js");
 
@@ -32,7 +33,22 @@ function carried(old, { heroes, items }) {
     const row = hero => old === null ? -1 : old.heroes.indexOf(hero);
     const read = (key, hero, item) => row(hero) < 0 || !old.items.includes(item) ? 0 : old[key][row(hero)][old.items.indexOf(item)];
     const table = key => heroes.map(hero => items.map(item => read(key, hero, item)));
-    return { gains: table("gains"), shares: table("shares") };
+    return { gains: table("gains"), shares: table("shares"), sales: old?.sales === undefined ? undefined : table("sales") };
+}
+
+function sold({ base, old, bend, told, older, newest }) {
+    const rowsOf = files => files.flatMap(file => readMatches([file]).flatMap(match => Sales.swaps(match, base)));
+    const [rows, unseen] = [older, newest].map(rowsOf);
+    const before = old !== null && old.sales !== undefined ? carried(old, base).sales : base.heroes.map(() => base.costs.map(cost => -cost));
+    if (rows.length === 0 || unseen.length === 0) {
+        told(`kept the old sales, found \`${rows.length}\` and \`${unseen.length}\` swaps`);
+        return { judged: { publish: false, after: 0, was: 0 }, sales: before };
+    }
+    const fresh = Sales.packed(Sales.learn({ bend, rows, vocabulary: base }));
+    const [after, was] = [fresh, before].map(table => Sales.share(unseen, (hero, item) => table[hero][item]));
+    const publish = after > was;
+    told(`${publish ? "published the sales" : "kept the old sales"}, matched \`${(100 * after).toFixed(1)}\` percent against \`${(100 * was).toFixed(1)}\` on \`${unseen.length}\` swaps`);
+    return { judged: { publish, after, was }, sales: publish ? fresh : before };
 }
 
 async function valued({ base, old, now, winDays, winJudgeDays, bend, told, builds }) {
@@ -44,10 +60,10 @@ async function valued({ base, old, now, winDays, winJudgeDays, bend, told, build
     const [broad, best] = [newer, top].map(stats => Wins.judge({ found, rows: rowsOf(stats), seen: known, now: to }));
     const publish = Wins.decide({ broad, top: best });
     told(`${publish ? "published the win values" : "kept the old win values"}, sureness \`${broad.sureness.toFixed(1)}\` on \`${broad.games}\` games of unseen builds, slope \`${best.slope.toFixed(2)}\` on \`${best.games}\` games of the highest ranks`);
-    return { judged: { publish, broad, top: best }, values: publish ? Wins.packed(found) : carried(old, base) };
+    return { judged: { publish, broad, top: best }, values: publish ? Wins.packed(found) : { gains: carried(old, base).gains, shares: carried(old, base).shares } };
 }
 
-async function run({ work, out, now, days, judgeDays, winDays, winJudgeDays, program, bend, winBend, settings, told, catalog, matches, builds }) {
+async function run({ work, out, now, days, judgeDays, winDays, winJudgeDays, program, bend, winBend, saleBend, settings, told, catalog, matches, builds }) {
     const source = path.join(work, "matches");
     const shards = path.join(work, "shards");
     fs.mkdirSync(source, { recursive: true });
@@ -71,19 +87,21 @@ async function run({ work, out, now, days, judgeDays, winDays, winJudgeDays, pro
     told(`${publish ? "published" : "kept the old model"}, ${reason}`);
     const base = publish ? file : published;
     const wins = await valued({ base, old: published, now, winDays, winJudgeDays, bend: winBend, told, builds });
-    if (publish || wins.judged.publish) {
-        fs.writeFileSync(`${out}.partial`, JSON.stringify({ ...base, ...wins.values }));
+    const daily = days => days.map(name => path.join(source, `${name}.jsonl`));
+    const sales = sold({ base, old: published, bend: saleBend, told, older: daily(meta.train.days), newest: daily(judged) });
+    if (publish || wins.judged.publish || sales.judged.publish) {
+        fs.writeFileSync(`${out}.partial`, JSON.stringify({ ...base, ...wins.values, sales: sales.sales }));
         fs.renameSync(`${out}.partial`, out);
     }
-    return { published: publish, wins: wins.judged, reason, judged, fresh: { ...fresh, share: fresh.hits / fresh.n } };
+    return { published: publish, wins: wins.judged, sales: sales.judged, reason, judged, fresh: { ...fresh, share: fresh.hits / fresh.n } };
 }
 
 async function main([work, out]) {
     if (out === undefined) throw new Error("expected `work out`");
     const build = path.join(__dirname, "..", "build");
-    const [bend, winBend] = await Promise.all(["suggest", "wins"].map(async name => (await import(pathToFileURL(path.join(build, `${name}.mjs`)))).default));
+    const [bend, winBend, saleBend] = await Promise.all(["suggest", "wins", "sales"].map(async name => (await import(pathToFileURL(path.join(build, `${name}.mjs`)))).default));
     await run({
-        work, out, now: Date.now() / 1000, days: 30, judgeDays: 2, winDays: 45, winJudgeDays: 15, program: path.join(build, "train"), bend, winBend, settings: SETTINGS, told: console.log,
+        work, out, now: Date.now() / 1000, days: 30, judgeDays: 2, winDays: 45, winJudgeDays: 15, program: path.join(build, "train"), bend, winBend, saleBend, settings: SETTINGS, told: console.log,
         catalog: Fetch.catalog, matches: options => Fetch.matches({ ...options, ...Fetch.live }), builds: options => Fetch.builds({ ...options, ...Fetch.live })
     });
 }

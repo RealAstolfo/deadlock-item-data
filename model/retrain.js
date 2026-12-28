@@ -7,6 +7,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const Fetch = require("./fetch.js");
 const Judge = require("./judge.js");
+const Meta = require("./meta.js");
 const Pack = require("./pack.js");
 const Sales = require("./sales.js");
 const Samples = require("./samples.js");
@@ -53,6 +54,14 @@ function sold({ base, old, bend, told, least, older, newest }) {
     return { judged: { publish, after, was }, sales: publish ? fresh : before };
 }
 
+function explored({ old, base, days, source, least, told }) {
+    const { offmeta, trial } = old === null ? { offmeta: { ends: Meta.ENDS, points: 0, heroes: {} }, trial: null } : old;
+    const matches = function* (after) {
+        for (const day of days) if (day > after) yield* readMatches([path.join(source, `${day}.jsonl`)]).filter(({ badge }) => badge >= least);
+    };
+    return Meta.advance({ offmeta, trial, day: days.at(-1), matches, vocabulary: base, told });
+}
+
 async function valued({ base, old, now, winDays, winJudgeDays, bend, told, builds }) {
     const to = Math.floor(now / DAY) * DAY;
     const split = to - winJudgeDays * DAY;
@@ -91,8 +100,9 @@ async function run({ work, out, now, days, judgeDays, winDays, winJudgeDays, pro
     const wins = await valued({ base, old: published, now, winDays, winJudgeDays, bend: winBend, told, builds });
     const daily = days => days.map(name => path.join(source, `${name}.jsonl`));
     const sales = sold({ base, old: published, bend: saleBend, told, least: recipe.least, older: daily(meta.train.days), newest: daily(judged) });
-    if (publish || wins.judged.publish || sales.judged.publish) {
-        fs.writeFileSync(`${out}.partial`, JSON.stringify({ ...base, ...wins.values, sales: sales.sales }));
+    const { changed, offmeta, trial } = explored({ old: published, base, days: names, source, least: recipe.least, told });
+    if (publish || wins.judged.publish || sales.judged.publish || changed) {
+        fs.writeFileSync(`${out}.partial`, JSON.stringify({ ...base, ...wins.values, sales: sales.sales, offmeta, trial }));
         fs.renameSync(`${out}.partial`, out);
     }
     return { published: publish, wins: wins.judged, sales: sales.judged, reason, judged, fresh: { ...fresh, share: fresh.hits / fresh.n } };
